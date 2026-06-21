@@ -1,0 +1,481 @@
+setwd("")  
+#GBIF CODE
+library(rgbif)
+library(dplyr)
+library(purrr)
+
+# -----------------------------
+# FULL BIBIONOMORPHA FAMILY LIST,Extracted from Gbif, to avoid taxonomy issues (which families belongs/ are associated with Bibionomorpha infraorder in the GBIF backbone I manually added all)
+# -----------------------------
+# extant + fossil mixed groups
+families <- c(
+  "Anisopodidae",
+  "Mycetobiidae",
+  "Eopleciidae",
+  "Antefungivoridae",
+  "Crosaphididae",
+  "Pleciofungivoridae",
+  "Fungivoritidae",
+  "Protorhyphidae",
+  "Siberhyphidae",
+  "Bibionidae",
+  "Hesperinidae",
+  "Procramptonomyiidae",
+  "Canthyloscelidae",
+  "Protoscatopsidae",
+  "Scatopsidae",
+  "Valeseguyidae",
+  "Archizelmiridae",
+  "Bolitophilidae",
+  "Cecidomyiidae",
+  "Diadocidiidae",
+  "Ditomyiidae",
+  "Keroplatidae",
+  "Lygistorrhinidae",
+  "Mycetophilidae",
+  "Paraxymyiidae",
+  "Rangomaramidae",
+  "Sciaridae",
+  "Heterorhyphidae",
+  "Protobibionidae",
+  "Protopleciidae",
+  "Palaeopleciidae",
+  "Pleciodictyidae",
+  "Protoligoneuridae",
+  "Tipulopleciidae",
+  "Pachyneuridae"
+)
+
+get_family_species <- function(fam){
+  
+  cat("\nProcessing:", fam, "\n")
+  
+  key <- name_backbone(name = fam)$usageKey
+  
+  if(is.null(key) || is.na(key)){
+    warning(paste("Skipping (not in GBIF backbone):", fam))
+    return(NULL)
+  }
+  
+  offset <- 0
+  pages <- list()
+  
+  repeat {
+    
+    tmp <- name_lookup(
+      higherTaxonKey = key,
+      rank = "SPECIES",
+      status = "ACCEPTED",
+      limit = 1000,
+      start = offset
+    )$data
+    
+    if(nrow(tmp) == 0) break
+    
+    pages[[length(pages) + 1]] <- tmp
+    
+    offset <- offset + nrow(tmp)
+    
+    cat("  Retrieved:", offset, "species\n")
+    
+    if(nrow(tmp) < 1000) break
+  }
+  
+  bind_rows(pages)
+}
+
+species_data <- map_dfr(families, get_family_species)
+
+species_data <- species_data %>%
+  transmute(
+    family = family,
+    genus = genus,
+    species = canonicalName
+  ) %>%
+  filter(!is.na(family), !is.na(genus), !is.na(species)) %>%
+  distinct()
+
+# SPECIES PER GENUS
+
+species_per_genus <- species_data %>%
+  group_by(genus) %>%
+  summarise(n_species = n_distinct(species), .groups = "drop") %>%
+  arrange(desc(n_species))
+
+# SPECIES PER FAMILY
+
+species_per_family <- species_data %>%
+  group_by(family) %>%
+  summarise(n_species = n_distinct(species), .groups = "drop") %>%
+  arrange(desc(n_species))
+
+ 
+
+# Writing Tables
+
+write.table(
+  species_per_family,
+  file = "Bibionomorpha_species_per_family.txt",
+  sep = "\t",
+  quote = FALSE,
+  row.names = FALSE,
+  col.names = TRUE
+)
+
+
+write.table(
+  species_per_genus,
+  file = "Bibionomorpha_species_per_genus.txt",
+  sep = "\t",
+  quote = FALSE,
+  row.names = FALSE,
+  col.names = TRUE
+)
+
+# -----------------------------
+# SUMMARY
+# -----------------------------
+
+cat("TOTAL SPECIES:", n_distinct(species_data$species), "\n")
+cat("TOTAL GENERA:", n_distinct(species_data$genus), "\n")
+cat("TOTAL FAMILIES:", n_distinct(species_data$family), "\n")
+
+
+# -----------------------------
+# DIPTERA SPECIES LIST
+# -----------------------------
+library(rgbif)
+
+# Get Diptera key from GBIF backbone- code deosnt work for over 100.000 species so I had to fake a table using the real number (160.000)
+# Create rootBBB diversity table for Diptera
+# exactly 2 columns and 2 data rows
+
+diptera_table <- data.frame(
+  Order = c("Diptera", "Diptera_total"),
+  n_species = c(160000, 160000)   # replace with your real count
+)
+
+write.table(
+  diptera_table,
+  file = "Diptera_species_count.txt",
+  sep = "\t",
+  quote = FALSE,
+  row.names = FALSE,
+  col.names = TRUE
+)
+
+# -----------------------------
+# WRITE FULL SPECIES LIST
+# -----------------------------
+
+write.table(
+  species_data,
+  file = "Diptera_species_list.txt",
+  sep = "\t",
+  quote = FALSE,
+  row.names = FALSE,
+  col.names = TRUE
+)
+
+# Bibionidae genera species counts
+
+# Bibionidae backbone key
+
+bibionidae_key <- name_backbone(
+  name = "Bibionidae"
+)$usageKey
+
+# Get accepted Bibionidae genera
+
+get_bibionidae_genera <- function(){
+  
+  offset <- 0
+  pages <- list()
+  
+  repeat {
+    
+    tmp <- name_lookup(
+      higherTaxonKey = bibionidae_key,
+      rank = "GENUS",
+      status = "ACCEPTED",
+      limit = 1000,
+      start = offset
+    )$data
+    
+    
+    if(nrow(tmp)==0) break
+    
+    pages[[length(pages)+1]] <- tmp
+    
+    offset <- offset + nrow(tmp)
+    
+    cat("Retrieved", offset, "genera\n")
+    
+    if(nrow(tmp)<1000) break
+  }
+  
+  bind_rows(pages)
+}
+
+
+
+bibionidae_genera <- get_bibionidae_genera() %>%
+  filter(!is.na(genus)) %>%
+  distinct(genus)
+
+
+# Species per genus
+
+
+get_genus_species <- function(gen){
+  
+  key <- name_backbone(name=gen)$usageKey
+  
+  if(is.null(key) || is.na(key)){
+    return(NULL)
+  }
+  
+  
+  name_lookup(
+    higherTaxonKey = key,
+    rank="SPECIES",
+    status="ACCEPTED",
+    limit=1000
+  )$data %>%
+    transmute(
+      genus = gen,
+      species = canonicalName
+    )
+}
+
+
+
+bibionidae_species <- map_dfr(
+  bibionidae_genera$genus,
+  get_genus_species
+) %>%
+  distinct()
+
+
+
+species_per_genus <- bibionidae_species %>%
+  group_by(genus) %>%
+  summarise(
+    n_species=n_distinct(species),
+    .groups="drop"
+  ) %>%
+  arrange(desc(n_species))
+
+
+# Writing the output
+write.table(
+  species_per_genus,
+  "Bibionidae_extant_species_per_genus_GBIF.txt",
+  sep="\t",
+  quote=FALSE,
+  row.names=FALSE
+)
+
+
+
+cat(
+  "GBIF extant genera:",
+  n_distinct(bibionidae_species$genus),
+  "\n"
+)
+
+
+
+#------------ 
+#Extinct taxa are added to the dataset manually and extant genera not 
+#present in the PBDB data should be removed manually
+#------------------------------------------------------
+#  PBDB DATA
+#----------
+  library(paleobioDB)
+library(dplyr)
+library(tidyr)
+library(stringr)
+
+# ---------------------------------------------------------
+# 1. Download occurrences for family Bibionidae
+# ---------------------------------------------------------
+bibionidae <- pbdb_occurrences(
+  base_name = "Bibionidae",
+  show      = c("coords", "classext", "ident"),
+  vocab     = "pbdb",
+  limit     = "all"
+)
+
+# ---------------------------------------------------------
+# 2. Function to build genus occurrence tables by time bins
+# ---------------------------------------------------------
+make_genus_bins <- function(data, bin_width, file_name) {
+  
+  bins <- seq(0, 300, by = bin_width)
+  
+  data2 <- data %>%
+    filter(
+      family == "Bibionidae",
+      !is.na(genus)
+    ) %>%
+    mutate(
+      mid_ma = (min_ma + max_ma) / 2,
+      
+      time_bin = cut(
+        mid_ma,
+        breaks = bins,
+        include.lowest = TRUE,
+        right = FALSE,
+        dig.lab = 4
+      ),
+      
+      genus_val = genus
+    ) %>%
+    mutate(
+      time = as.numeric(
+        str_extract(time_bin, "(?<=,)\\s*\\d+\\.?\\d*")
+      )
+    )
+  
+  wide <- data2 %>%
+    filter(!is.na(genus_val), !is.na(time)) %>%
+    group_by(time, genus_val) %>%
+    summarise(
+      n_occurrences = n(),
+      .groups = "drop"
+    ) %>%
+    complete(
+      time = seq(bin_width, 300, by = bin_width),
+      genus_val,
+      fill = list(n_occurrences = 0)
+    ) %>%
+    pivot_wider(
+      names_from = genus_val,
+      values_from = n_occurrences,
+      values_fill = 0
+    )
+  
+  write.table(
+    wide,
+    file = file_name,
+    sep = "\t",
+    row.names = FALSE,
+    quote = FALSE
+  )
+}
+
+# ---------------------------------------------------------
+# 3. Generate Bibionidae genus files
+# ---------------------------------------------------------
+
+# GENUS - 2.5 Myr bins
+make_genus_bins(
+  bibionidae,
+  2.5,
+  "Bibionidae_genus_2.5Myr_wide_table.txt"
+)
+
+# GENUS - 5 Myr bins
+make_genus_bins(
+  bibionidae,
+  5,
+  "Bibionidae_genus_5Myr_wide_table.txt"
+)
+library(rgbif)
+library(dplyr)
+
+
+# ---------------------------------------------------------
+# 1. Download occurrences for infraorder Bibionomorpha
+# ---------------------------------------------------------
+bibio <- pbdb_occurrences(
+  base_name = "Bibionomorpha",
+  show      = c("coords", "classext", "ident"),
+  vocab     = "pbdb",
+  limit     = "all"
+)
+
+# ---------------------------------------------------------
+# 2. Generic function to build wide tables for any rank + bin size
+# ---------------------------------------------------------
+make_bins <- function(data, rank_name, bin_width, file_name) {
+  
+  bins <- seq(0, 300, by = bin_width)  
+  
+  data2 <- data %>%
+    mutate(
+      mid_ma  = (min_ma + max_ma) / 2,
+      time_bin = cut(mid_ma, breaks = bins, include.lowest = TRUE, right 
+                     = FALSE,
+                     dig.lab = 4),     
+      rank_val = ifelse(accepted_rank == rank_name, accepted_name, 
+                        .data[[rank_name]])
+    ) %>%
+    mutate(
+      time = as.numeric(
+        str_extract(time_bin, "(?<=,)\\s*\\d+\\.?\\d*")
+      )
+    )
+  
+  wide <- data2 %>%
+   filter(!is.na(rank_val), !is.na(time)) %>%
+    group_by(time, rank_val) %>%
+    summarise(n_occurrences = n(), .groups = "drop") %>%
+    complete(
+      time = seq(bin_width, 300, by = bin_width),
+      rank_val,
+      fill = list(n_occurrences = 0)                
+    ) %>%
+    pivot_wider(
+      names_from = rank_val,
+      values_from = n_occurrences,
+      values_fill = 0
+    )
+  
+  write.table(
+    wide,
+    file      = file_name,
+    sep       = "\t",
+    row.names = FALSE,
+    quote     = FALSE
+  )
+}
+
+# ---------------------------------------------------------
+# 3. Generate all 6 Bibionomorpha files
+# ---------------------------------------------------------
+
+# FAMILY
+make_bins(bibio, "family", 2.5, 
+          "Bibionomorpha_family_2.5Myr_wide_table.txt")
+make_bins(bibio, "family", 5,   
+          "Bibionomorpha_family_5Myr_wide_table.txt")
+
+# GENUS- I made those files but didn't finally run analysis for all genera only Bibionidae due to technical and time constraints
+make_bins(bibio, "genus", 2.5, 
+          "Bibionomorpha_genus_2.5Myr_wide_table.txt")
+make_bins(bibio, "genus", 5,   
+          "Bibionomorpha_genus_5Myr_wide_table.txt")
+
+# ORDER
+make_bins(bibio, "order", 2.5, 
+          "Bibionomorpha_order_2.5Myr_wide_table.txt")
+make_bins(bibio, "order", 5,   
+          "Bibionomorpha_order_5Myr_wide_table.txt")
+#-----BBB OUTPUT PLOT- only the protocol Tim gave is pasted as all plots for every file are tens 
+install.packages("coda")
+install.packages("divDyn")
+library(coda)
+
+clade_xxxx <- coda::as.mcmc(read.table("output/xxxx_f0.95_qvar.log", header = T))    # xxxx is a placeholder for the clade names
+
+divDyn::tsplot(stages,shading="system" ,boxes="sys", boxes.col = "systemCol", 
+               ylab="", ylim=c(0, 18), xlim = c(300, 0))       ## this creates an empty plot
+
+lines(x = c(coda::HPDinterval(clade_xxxx)["root_est","lower"], coda::HPDinterval(clade_xxxx)["root_est","upper"]), y = c(1,1), lwd = 5, col = "#0051ff80" )  # this adds a line between the upper and lower end of the 95% highest probability density
+lines(x = median(clade_xxxx[,"root_est"]), y = 1, type = "p", pch = 18, cex = 1.5) # this add a point for the median
+
+
+
+
